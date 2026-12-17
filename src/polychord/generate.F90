@@ -43,7 +43,14 @@ module generate_module
         integer :: i
 
         ! 0) Calculate an array proportional to the volumes
-        probs = RTI%logXpsim(random_integer(settings%nsim),:)              ! prob_p = log( X_p )
+        print *, "shape(RTI%logXpsim)", shape(RTI%logXpsim)  ! ncluster, nsim
+        print *, "size(RTI%logXpsim, 1)", size(RTI%logXpsim, 1)
+        print *, "size(RTI%logXpsim, 2)", size(RTI%logXpsim, 2)
+        ! BUG: so why does the next line work??? - because probs is forced to be size 2
+        print *, shape(RTI%logXpsim(:, random_integer(settings%nsim)))              ! prob_p = log( X_p )
+        probs = RTI%logXpsim(:, random_integer(settings%nsim))              ! prob_p = log( X_p )
+        ! probs = RTI%logXpsim(random_integer(settings%nsim), :)              ! prob_p = log( X_p )
+        print *, "shape(probs)", shape(probs)  ! correctly ncluster this way around
         probs = probs - logsumexp(probs)  ! prob_p = log( X_p/(sum_q X_q) )
         probs = exp(probs)                ! prob_p = X_p/(sum_q X_q)
 

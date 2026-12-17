@@ -264,6 +264,7 @@ module random_module
 
     ! ===========================================================================================
 
+    ! NOTE: happy with this
     function random_power_law(np)
         implicit none
 
@@ -340,6 +341,160 @@ module random_module
     end function
 
 
+    function claude_dirichlet(alpha) result(sample)
+        ! Generate a random sample from the Dirichlet distribution with parameters alpha
+        ! alpha: array of shape (n) containing the concentration parameters
+        real(dp), intent(in) :: alpha(:)
+        real(dp) :: sample(size(alpha))
+        real(dp) :: gammas(size(alpha))
+        real(dp) :: sum_gammas
+        integer :: i
+
+        ! Generate independent Gamma random variates with shape alpha(i) and scale 1
+        call claude_random_gamma(alpha, gammas)
+
+        ! Normalize the Gamma variates to obtain the Dirichlet sample
+        sum_gammas = sum(gammas)
+        sample = gammas / sum_gammas
+    end function claude_dirichlet
+
+    subroutine claude_random_gamma(alpha, gammas)
+        ! Generate independent Gamma random variates with shape alpha(i) and scale 1
+        real(dp), intent(in) :: alpha(:)
+        real(dp), intent(out) :: gammas(size(alpha))
+        integer :: i
+
+        do i = 1, size(alpha)
+            call random_number(gammas(i))
+            gammas(i) = -log(gammas(i))
+            call claude_random_gamma_accept(alpha(i), gammas(i))
+        end do
+    end subroutine claude_random_gamma
+
+    subroutine claude_random_gamma_accept(alpha, gamma)
+        ! Acceptance-rejection method for generating Gamma variates
+        real(dp), intent(in) :: alpha
+        real(dp), intent(inout) :: gamma
+        real(dp) :: x, u1, u2
+
+        if (alpha < 1.0_dp) then
+            x = claude_gamma_sample(1.0_dp + alpha) * (gamma ** (1.0_dp / alpha))
+        else
+            x = claude_gamma_sample(alpha) * (-log(claude_gamma_sample(1.0_dp)))
+        end if
+
+        call random_number(u1)
+        call random_number(u2)
+        if (u1 > exp(-x)) then
+            gamma = x
+        else
+            gamma = -log(u2)
+        end if
+    end subroutine claude_random_gamma_accept
+
+    recursive function claude_gamma_sample(alpha) result(x)
+        ! Sample from the Gamma distribution with shape parameter alpha and scale 1
+        real(dp), intent(in) :: alpha
+        real(dp) :: x
+        real(dp) :: u1, u2, v1, v2, w
+
+        call random_number(u1)
+        call random_number(u2)
+        v1 = 2.0_dp * u1 - 1.0_dp
+        v2 = 2.0_dp * u2 - 1.0_dp
+        w = v1**2 + v2**2
+
+        if (w <= 1.0_dp) then
+            x = sqrt(-2.0_dp * log(w) / w) * v2
+            x = alpha * x**2
+            x = 1.0_dp / x
+        else
+            x = claude_gamma_sample(alpha)
+        end if
+    end function claude_gamma_sample
+
+    function claude_log_dirichlet(alpha) result(log_sample)
+        ! Generate a random sample from the log of the Dirichlet distribution with parameters alpha
+        ! alpha: array of shape (n) containing the concentration parameters
+        real(dp), intent(in) :: alpha(:)
+        real(dp) :: log_sample(size(alpha))
+        real(dp) :: log_gammas(size(alpha))
+        real(dp) :: log_sum_gammas
+        integer :: i
+
+        ! Generate independent log-Gamma random variates with shape alpha(i) and scale 1
+        call claude_random_log_gamma(alpha, log_gammas)
+
+        ! Normalize the log-Gamma variates to obtain the log of the Dirichlet sample
+        log_sum_gammas = logsumexp(log_gammas)
+        log_sample = log_gammas - log_sum_gammas
+    end function claude_log_dirichlet
+
+    subroutine claude_random_log_gamma(alpha, log_gammas)
+        ! Generate independent log-Gamma random variates with shape alpha(i) and scale 1
+        real(dp), intent(in) :: alpha(:)
+        real(dp), intent(out) :: log_gammas(size(alpha))
+        integer :: i
+
+        do i = 1, size(alpha)
+            call random_number(log_gammas(i))
+            log_gammas(i) = -log(-log(log_gammas(i)))
+            call claude_random_log_gamma_accept(alpha(i), log_gammas(i))
+        end do
+    end subroutine claude_random_log_gamma
+
+    subroutine claude_random_log_gamma_accept(alpha, log_gamma)
+        ! Acceptance-rejection method for generating log-Gamma variates
+        real(dp), intent(in) :: alpha
+        real(dp), intent(inout) :: log_gamma
+        real(dp) :: x, u1, u2, log_u2
+
+        if (alpha < 1.0_dp) then
+            x = claude_log_gamma_sample(1.0_dp + alpha) + (1.0_dp / alpha) * log_gamma
+        else
+            x = claude_log_gamma_sample(alpha) - log(-log(claude_log_gamma_sample(1.0_dp)))
+        end if
+
+        call random_number(u1)
+        call random_number(u2)
+        log_u2 = log(u2)
+        if (u1 > exp(-exp(x))) then
+            log_gamma = x
+        else
+            log_gamma = -log(-log_u2)
+        end if
+    end subroutine claude_random_log_gamma_accept
+
+    recursive function claude_log_gamma_sample(alpha) result(log_x)
+        ! Sample from the log of the Gamma distribution with shape parameter alpha and scale 1
+        real(dp), intent(in) :: alpha
+        real(dp) :: log_x
+        real(dp) :: u1, u2, v1, v2, w
+
+        call random_number(u1)
+        call random_number(u2)
+        v1 = 2.0_dp * u1 - 1.0_dp
+        v2 = 2.0_dp * u2 - 1.0_dp
+        w = v1**2 + v2**2
+
+        if (w <= 1.0_dp) then
+            log_x = log(sqrt(-2.0_dp * log(w) / w)) + log(v2) + log(alpha) + 2.0_dp * log(sqrt(-log(w) / w))
+            log_x = -log(-log_x)
+        else
+            log_x = claude_log_gamma_sample(alpha)
+        end if
+    end function claude_log_gamma_sample
+
+    function logsumexp(x) result(y)
+        ! Compute log(sum(exp(x))) in a numerically stable way
+        real(dp), intent(in) :: x(:)
+        real(dp) :: y
+        real(dp) :: max_x
+        integer :: i
+
+        max_x = maxval(x)
+        y = log(sum(exp(x - max_x))) + max_x
+    end function logsumexp
     ! ===========================================================================================
 
 

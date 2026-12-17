@@ -335,7 +335,7 @@ module run_time_module
         use settings_module, only: program_settings
         use utils_module, only: logsumexp,logaddexp
         use array_module, only: reallocate,add_point
-        use random_module, only: dirichlet
+        use random_module, only: claude_log_dirichlet
         implicit none
 
         type(program_settings), intent(in) :: settings  !> Program settings
@@ -517,7 +517,7 @@ module run_time_module
         RTI%logZpXp(new_target) = logZpXp + logni + logni1 - logn - logn1 
 
         do i_sim = 1, size(RTI%logXpsim, 2)
-            RTI%logXpsim(new_target, i_sim) = logXpsim(i_sim) + log(dirichlet(RTI%nlive(new_target) + RTI%nphantom(new_target) + 0d0))
+            RTI%logXpsim(new_target, i_sim) = logXpsim(i_sim) + claude_log_dirichlet(RTI%nlive(new_target)+0d0) !  + RTI%nphantom(new_target) + 0d0))
         end do
 
         ! Initialise the volume cross correlations
