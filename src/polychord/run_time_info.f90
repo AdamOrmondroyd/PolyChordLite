@@ -72,12 +72,18 @@ module run_time_module
         real(dp) :: logZ
         !> Global evidence^2 estimate
         real(dp) :: logZ2
+        !> Actual local logvolume estimate
+        real(dp), allocatable, dimension(:)   :: langlelogXprangle
+        !> Covariance of logXp and logXq
+        real(dp), allocatable, dimension(:,:) :: covlogXplogXq
 
 
         !> Local volume estimate
         real(dp), allocatable, dimension(:)   :: logXp
         !> Local volume simulation
         real(dp), allocatable, dimension(:,:) :: logXpsim
+        !> How many simulations have been used
+        integer :: simiteration
         !> Volume at last update
         real(dp)                              :: logX_last_update
         !> global evidence volume cross correlation
@@ -159,6 +165,8 @@ module run_time_module
             RTI%logZp2_dead(0),                                         &
             RTI%logZpXp(1),                                             &
             RTI%logXpXq(1,1),                                           &
+            RTI%langlelogXprangle(1),                                   &
+            RTI%covlogXplogXq(1,1),                                     &
             RTI%logLp(1),                                               &
             RTI%i(1),                                                   &
             RTI%nlive(1),                                               &
@@ -190,8 +198,10 @@ module run_time_module
         ! All volumes set to 1
         RTI%logXp=0d0
         RTI%logXpsim=0d0
+        RTI%simiteration = 1
         RTI%logXpXq=0d0
         RTI%logX_last_update = 0d0
+        RTI%covlogXplogXq=0d0
 
         !Initially no live points at all
         RTI%nlive=0
@@ -232,7 +242,7 @@ module run_time_module
 
     function update_evidence(RTI,p) result(logweight)
         use utils_module, only: logsumexp,logincexp
-        use random_module, only: random_power_law
+        use random_module, only: random_power_law, digamma
         ! use random_module, only: bernoulli_trial
         implicit none
 
@@ -274,12 +284,15 @@ module run_time_module
         call logincexp( RTI%logZp(p) , RTI%logXp(p)+logL-lognp1  )
         ! Local volume
         RTI%logXp(p)  = RTI%logXp(p) + lognp - lognp1
-        ! TODO draw t from power law distribution
+        ! TODO: draw t from power law distribution
         do q=1,size(RTI%logXpsim,2)
             logt = random_power_law(RTI%nlive(p))
             RTI%logXpsim(p,q) = RTI%logXpsim(p,q) + logt
         end do
 
+        ! logVolume correlations
+        RTI%langlelogXprangle(p) = RTI%langlelogXprangle(p) - 1 / (RTI%nlive(p)+0d0)
+        RTI%covlogXplogXq(p,p) = RTI%covlogXplogXq(p,p) + 1 / (RTI%nlive(p)+0d0)**2
 
         ! Global evidence error
         call logincexp( RTI%logZ2 ,                             &
@@ -335,7 +348,7 @@ module run_time_module
         use settings_module, only: program_settings
         use utils_module, only: logsumexp,logaddexp
         use array_module, only: reallocate,add_point
-        use random_module, only: dirichlet
+        use random_module, only: dirichlet, digamma, trigamma
         implicit none
 
         type(program_settings), intent(in) :: settings  !> Program settings
@@ -393,6 +406,9 @@ module run_time_module
         real(dp) :: logXp2
         real(dp) :: logZXp
         real(dp) :: logZpXp
+        real(dp) :: langlelogXprangle
+        real(dp) :: varlogXp
+        real(dp), dimension(RTI%ncluster-1) :: covlogXplogXq
 
         ! 1) Save the old points as necessary
         old_live  = RTI%live(:,:RTI%nlive(p),p)                 ! Save the old live points
@@ -421,6 +437,9 @@ module run_time_module
         logZXp = RTI%logZXp(p)
         logZpXp= RTI%logZpXp(p)
         logXpXq= [ RTI%logXpXq(p,:p-1) , RTI%logXpXq(p,p+1:) ]
+        langlelogXprangle = RTI%langlelogXprangle(p)
+        varlogXp = RTI%covlogXplogXq(p,p)
+        covlogXplogXq = [ RTI%covlogXplogXq(p,:p-1) , RTI%covlogXplogXq(p,p+1:) ]
         ! Store cluster label of old cluster, as this will be modified to label the new clusters
         cluster_label = RTI%cluster_labels(p)
 
@@ -453,6 +472,8 @@ module run_time_module
         call reallocate(RTI%logZp2,  RTI%ncluster,old_save,old_target)
         call reallocate(RTI%logZpXp, RTI%ncluster,old_save,old_target)
         call reallocate(RTI%logXpXq, RTI%ncluster,RTI%ncluster,old_save,old_save,old_target,old_target)
+        call reallocate(RTI%langlelogXprangle, RTI%ncluster, old_save, old_target)
+        call reallocate(RTI%covlogXplogXq, RTI%ncluster, RTI%ncluster, old_save, old_save, old_target, old_target)
 
         call reallocate(RTI%logLp,   RTI%ncluster,old_save,old_target) 
         call reallocate(RTI%i,       RTI%ncluster,old_save,old_target)
@@ -516,9 +537,38 @@ module run_time_module
         RTI%logZp2(new_target) = logZp2 + logni + logni1 - logn - logn1
         RTI%logZpXp(new_target) = logZpXp + logni + logni1 - logn - logn1 
 
+        ! NOTE: the +1d0 is if we have a uniform prior on the volume
         do i_sim = 1, size(RTI%logXpsim, 2)
-            RTI%logXpsim(new_target, i_sim) = logXpsim(i_sim) + log(dirichlet(RTI%nlive(new_target) + RTI%nphantom(new_target) + 0d0))
+            RTI%logXpsim(new_target, i_sim) = logXpsim(i_sim) + log(dirichlet(RTI%nlive(new_target)+0d0))  ! NOTE: don't need! + RTI%nphantom(new_target) + 0d0))
+            ! RTI%logXpsim(new_target, i_sim) = logXpsim(i_sim) + log(dirichlet(RTI%nlive(new_target)+1d0))  ! NOTE: don't need! + RTI%nphantom(new_target) + 0d0))
         end do
+
+        do i_cluster=1,num_new_clusters
+            RTI%langlelogXprangle(new_target(i_cluster)) = langlelogXprangle + digamma(RTI%nlive(new_target(i_cluster))+0d0) - digamma(sum(RTI%nlive(new_target))+0d0)
+            ! RTI%langlelogXprangle(new_target(i_cluster)) = langlelogXprangle + digamma(RTI%nlive(new_target(i_cluster))+1d0) - digamma(sum(RTI%nlive(new_target))+num_new_clusters+0d0)
+        end do
+        RTI%covlogXplogXq(new_target, new_target) = varlogXp - trigamma(sum(RTI%nlive(new_target))+0d0)
+        ! print *, "varlogXp", varlogXp
+        ! print * , "trigamma(sum(RTI%nlive(new_target))+num_new_clusters+0d0)", trigamma(sum(RTI%nlive(new_target))+num_new_clusters+0d0)
+        ! RTI%covlogXplogXq(new_target, new_target) = varlogXp - trigamma(sum(RTI%nlive(new_target))+num_new_clusters+0d0)
+        ! diagonals are different
+        do i_cluster=1, num_new_clusters
+            RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster)) = RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster)) + trigamma(RTI%nlive(new_target(i_cluster))+0d0)
+            ! print *, "nlive", RTI%nlive(new_target(i_cluster))
+            ! RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster)) = RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster)) + trigamma(RTI%nlive(new_target(i_cluster))+1d0)
+            ! print *, "i_cluster", i_cluster
+            ! print *, "trigamma(RTI%nlive(new_target(i_cluster))+1d0)", trigamma(RTI%nlive(new_target(i_cluster))+1d0)
+            ! print *, "RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster))", RTI%covlogXplogXq(new_target(i_cluster), new_target(i_cluster))
+        end do
+        if (num_old_clusters>0) then
+            RTI%covlogXplogXq(new_target, old_target) = spread(covlogXplogXq, 1, num_new_clusters)
+            RTI%covlogXplogXq(old_target, new_target) = transpose(RTI%covlogXplogXq(new_target, old_target))
+        end if
+
+        ! print*, "RTI%covlogXplogXq", RTI%covlogXplogXq
+        ! call exit(1)
+
+
 
         ! Initialise the volume cross correlations
         if(num_old_clusters>0) then
@@ -642,6 +692,10 @@ module run_time_module
             call reallocate(RTI%logZp2,  new_size1=RTI%ncluster,save_indices1=indices)
             call reallocate(RTI%logZpXp, new_size1=RTI%ncluster,save_indices1=indices)
             call reallocate(RTI%logXpXq, new_size1=RTI%ncluster,new_size2=RTI%ncluster,save_indices1=indices,save_indices2=indices)
+
+            call reallocate(RTI%logXpsim, new_size1=RTI%ncluster,save_indices1=indices)
+            call reallocate(RTI%langlelogXprangle, new_size1=RTI%ncluster,save_indices1=indices)
+            call reallocate(RTI%covlogXplogXq, new_size1=RTI%ncluster,new_size2=RTI%ncluster,save_indices1=indices,save_indices2=indices)
 
             call reallocate(RTI%logLp,   new_size1=RTI%ncluster,save_indices1=indices) 
             call reallocate(RTI%i,       new_size1=RTI%ncluster,save_indices1=indices)

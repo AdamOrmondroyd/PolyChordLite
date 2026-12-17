@@ -61,6 +61,7 @@ paramnames += [('r*', 'r')]
 
 #| Run PolyChord
 
+from clustering import jaxmeans
 output = pypolychord.run(
     likelihood,
     nDims,
@@ -72,7 +73,8 @@ output = pypolychord.run(
     do_clustering=True,
     read_resume=False,
     paramnames=paramnames,
-    cluster=cluster,
+    cluster=jaxmeans,
+    nprior=10*200,
 )
 
 #| Make an anesthetic plot 
@@ -82,5 +84,7 @@ try:
     fig, ax = make_2d_axes(['p0', 'p1', 'p2', 'p3', 'r'])
     output.plot_2d(ax)
     fig.savefig('posterior.pdf')
+    fig, ax = plt.subplots()
+    plt.show()
 except ImportError:
     print("Install anesthetic for plotting examples.")

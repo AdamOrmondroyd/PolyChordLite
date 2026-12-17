@@ -26,7 +26,7 @@ module generate_module
         !> Program settings
         type(program_settings), intent(in) :: settings
         !> The evidence storage
-        type(run_time_info), intent(in) :: RTI
+        type(run_time_info) :: RTI
         !> The cluster number chosen
         integer,intent(out) :: seed_cluster
 
@@ -38,12 +38,49 @@ module generate_module
 
         real(dp), dimension(RTI%ncluster) :: probs
 
+        integer :: i
         real(dp), dimension(RTI%ncluster) :: logXpXp
 
-        integer :: i
+        ! print *, "langlelogXprangle"
+        ! print *, RTI%langlelogXprangle
+        ! print *, "covlogXplogXq"
+        ! print *, RTI%covlogXplogXq
+        ! print *, "logXpsim"
+        ! print *, RTI%logXpsim!(:, RTI%simiteration)
+        ! print *, "nlive"
+        ! print *, RTI%nlive
 
         ! 0) Calculate an array proportional to the volumes
-        probs = RTI%logXpsim(:, random_integer(settings%nsim))              ! prob_p = log( X_p )
+        ! i) original
+        probs = RTI%logXp                 ! prob_p = log( X_p )
+
+        ! ii) samples with replacement
+        ! probs = RTI%logXpsim(:, random_integer(settings%nsim))              ! prob_p = log( X_p )
+
+        ! iii) samples without replacement
+        ! if (RTI%simiteration > settings%nsim) then
+            ! print *, "ah fuck, run out of simulations"
+            ! call exit(1)
+        ! end if
+            
+        ! probs = RTI%logXpsim(:, RTI%simiteration)              ! prob_p = log( X_p )
+        ! RTI%simiteration = RTI%simiteration + 1
+            
+        ! iv) CLT for logvolumes
+        ! probs = random_multivariate_gaussian(RTI%langlelogXprangle, RTI%covlogXplogXq, RTI%ncluster)
+
+        ! v) CLT with volumes
+        ! do i=1,RTI%ncluster
+            ! logXpXp(i) = RTI%logXpXq(i,i)
+        ! end do
+        ! ! WARNING: WRONG MODE OFF
+        ! probs = random_multivariate_gaussian(2*RTI%logXp - logXpXp / 2, RTI%logXpXq - spread(RTI%logXp, 1,RTI%ncluster) - spread(RTI%logXp, 2, RTI%ncluster), RTI%ncluster)
+        ! print *, "printing"
+        ! print *, RTI%langlelogXprangle
+        ! print *, 2*RTI%logXp - logXpXp / 2
+        ! print *, RTI%covlogXplogXq
+        ! print *, RTI%logXpXq - spread(RTI%logXp, 1,RTI%ncluster) - spread(RTI%logXp, 2, RTI%ncluster)
+
         probs = probs - logsumexp(probs)  ! prob_p = log( X_p/(sum_q X_q) )
         probs = exp(probs)                ! prob_p = X_p/(sum_q X_q)
 

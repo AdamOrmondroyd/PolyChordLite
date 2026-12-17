@@ -708,4 +708,188 @@ module random_module
 
     end function random_multivariate_gaussian
 
+    function digamma ( x )
+
+    !*****************************************************************************80
+    !
+    !! DIGAMMA calculates DIGAMMA ( X ) = d ( LOG ( GAMMA ( X ) ) ) / dX
+    !
+    !  Licensing:
+    !
+    !    This code is distributed under the GNU LGPL license. 
+    !
+    !  Modified:
+    !
+    !    20 March 2016
+    !
+    !  Author:
+    !
+    !    Original FORTRAN77 version by Jose Bernardo.
+    !    FORTRAN90 version by John Burkardt.
+    !
+    !  Reference:
+    !
+    !    Jose Bernardo,
+    !    Algorithm AS 103:
+    !    Psi ( Digamma ) Function,
+    !    Applied Statistics,
+    !    Volume 25, Number 3, 1976, pages 315-317.
+    !
+    !  Parameters:
+    !
+    !    Input, real ( kind = 8 ) X, the argument of the digamma function.
+    !    0 < X.
+    !
+    !    Output, integer IFAULT, error flag.
+    !    0, no error.
+    !    1, X <= 0.
+    !
+    !    Output, real ( kind = 8 ) DIGAMMA, the value of the digamma function at X.
+    !
+      implicit none
+
+      real ( kind = 8 ), parameter :: c = 8.5D+00
+      real ( kind = 8 ), parameter :: euler_mascheroni = 0.57721566490153286060D+00
+      real ( kind = 8 ) digamma
+      ! integer ( kind = 4 ) ifault
+      real ( kind = 8 ) r
+      real ( kind = 8 ) x
+      real ( kind = 8 ) x2
+    !
+    !  Check the input.
+    !
+      if ( x <= 0.0D+00 ) then
+        digamma = 0.0D+00
+        ! ifault = 1
+        return
+      end if
+    !
+    !  Initialize.
+    !
+      ! ifault = 0
+    !
+    !  Approximation for small argument.
+    !
+      if ( x <= 0.000001D+00 ) then
+        digamma = - euler_mascheroni - 1.0D+00 / x + 1.6449340668482264365D+00 * x
+        return
+      end if
+    !
+    !  Reduce to DIGAMA(X + N).
+    !
+      digamma = 0.0D+00
+      x2 = x
+
+      do while ( x2 < c )
+        digamma = digamma - 1.0D+00 / x2
+        x2 = x2 + 1.0D+00
+      end do
+    !
+    !  Use Stirling's (actually de Moivre's) expansion.
+    !
+      r = 1.0D+00 / x2
+
+      digamma = digamma + log ( x2 ) - 0.5D+00 * r
+
+      r = r * r
+
+      digamma = digamma &
+        - r * ( 1.0D+00 / 12.0D+00 &
+        - r * ( 1.0D+00 / 120.0D+00 &
+        - r * ( 1.0D+00 / 252.0D+00 &
+        - r * ( 1.0D+00 / 240.0D+00 &
+        - r * ( 1.0D+00 / 132.0D+00 ) ) ) ) )
+
+      return
+    end
+
+    function trigamma ( x )
+
+    !*****************************************************************************80
+    !
+    !! TRIGAMMA calculates trigamma(x) = d^2 log(gamma(x)) / dx^2
+    !
+    !  Modified:
+    !
+    !    19 January 2008
+    !
+    !  Author:
+    !
+    !    Original FORTRAN77 version by BE Schneider.
+    !    FORTRAN90 version by John Burkardt.
+    !
+    !  Reference:
+    !
+    !    BE Schneider,
+    !    Algorithm AS 121:
+    !    Trigamma Function,
+    !    Applied Statistics, 
+    !    Volume 27, Number 1, pages 97-99, 1978.
+    !
+    !  Parameters:
+    !
+    !    Input, real ( kind = 8 ) X, the argument of the trigamma function.
+    !    0 < X.
+    !
+    !    Output, integer ( kind = 4 ) IFAULT, error flag.
+    !    0, no error.
+    !    1, X <= 0.
+    !
+    !    Output, real ( kind = 8 ) TRIGAMMA, the value of the trigamma function.
+    !
+      implicit none
+
+      real ( kind = 8 ), parameter :: a = 0.0001D+00
+      real ( kind = 8 ), parameter :: b = 5.0D+00
+      real ( kind = 8 ), parameter :: b2 =  0.1666666667D+00
+      real ( kind = 8 ), parameter :: b4 = -0.03333333333D+00
+      real ( kind = 8 ), parameter :: b6 =  0.02380952381D+00
+      real ( kind = 8 ), parameter :: b8 = -0.03333333333D+00
+      ! integer ( kind = 4 ) ifault
+      real ( kind = 8 ) trigamma
+      real ( kind = 8 ) x
+      real ( kind = 8 ) y
+      real ( kind = 8 ) z
+    !
+    !  Check the input.
+    !
+      if ( x <= 0.0D+00 ) then
+        ! ifault = 1
+        trigamma = 0.0D+00
+        return
+      end if
+
+      ! ifault = 0
+      z = x
+    !
+    !  Use small value approximation if X <= A.
+    !
+      if ( x <= a ) then
+        trigamma = 1.0D+00 / x / x
+        return
+      end if
+    !
+    !  Increase argument to ( X + I ) >= B.
+    !
+      trigamma = 0.0D+00
+
+      do while ( z < b )
+        trigamma = trigamma + 1.0D+00 / z / z
+        z = z + 1.0D+00
+      end do
+    !
+    !  Apply asymptotic formula if argument is B or greater.
+    !
+      y = 1.0D+00 / z / z
+
+      trigamma = trigamma + 0.5D+00 * &
+          y + ( 1.0D+00 &
+        + y * ( b2  &
+        + y * ( b4  &
+        + y * ( b6  &
+        + y *   b8 )))) / z
+
+      return
+    end
+
 end module random_module
