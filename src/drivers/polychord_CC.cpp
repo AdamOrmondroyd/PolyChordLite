@@ -33,7 +33,8 @@ int main()
     settings.compression_factor  = 0.36787944117144233;
     settings.synchronous   = true;
 
-    settings.boost_posterior= 5.0;
+    settings.boost_posterior= 0.0;
+    settings.maximise=false;
 
     setup_loglikelihood();
     run_polychord(loglikelihood,prior,dumper,settings) ;
